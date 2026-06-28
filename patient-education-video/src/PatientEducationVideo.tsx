@@ -1,11 +1,17 @@
 import React from 'react';
-import { AbsoluteFill, Sequence } from 'remotion';
+import { AbsoluteFill, Audio, Sequence, staticFile } from 'remotion';
 import { TitleScene } from './scenes/TitleScene';
 import { ContentScene } from './scenes/ContentScene';
 import { ChartScene } from './scenes/ChartScene';
 import { ImageScene } from './scenes/ImageScene';
 import { ConclusionScene } from './scenes/ConclusionScene';
-import { SceneData } from './types';
+import { AudioData, SceneData } from './types';
+
+function resolveAudioSrc(src?: string): string | undefined {
+  if (!src) return undefined;
+  if (/^(https?:|data:|blob:)/i.test(src)) return src;
+  return staticFile(src);
+}
 
 // 範例場景資料（Remotion Studio 預覽用；實際渲染時由 inputProps 傳入動態場景）
 export const defaultScenes: SceneData[] = [
@@ -81,15 +87,19 @@ export const defaultScenes: SceneData[] = [
 
 export interface PatientEducationVideoProps {
   scenes?: SceneData[];
+  audio?: AudioData;
 }
 
 export const PatientEducationVideo: React.FC<PatientEducationVideoProps> = ({
   scenes = defaultScenes,
+  audio,
 }) => {
   let currentFrame = 0;
+  const audioSrc = resolveAudioSrc(audio?.url);
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#f0f8ff' }}>
+      {audioSrc ? <Audio src={audioSrc} volume={audio?.volume ?? 1} /> : null}
       {scenes.map((scene, index) => {
         const from = currentFrame;
         currentFrame += scene.duration;

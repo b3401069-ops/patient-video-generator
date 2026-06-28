@@ -59,6 +59,7 @@ export type SceneData =
 export interface AudioData {
   url: string;
   duration: number;
+  volume?: number;
 }
 
 export interface ImageData {

@@ -1,98 +1,138 @@
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+
 export interface AudioGenerator {
   generateAudio(text: string): Promise<string>;
 }
 
-/**
- * 模拟音频生成器（用于开发和测试）
- */
+const PUBLIC_DIR = path.resolve(__dirname, '../../public');
+const GENERATED_AUDIO_SUBDIR = 'generated/audio';
+
+function ensureAudioDir(): string {
+  const targetDir = path.join(PUBLIC_DIR, GENERATED_AUDIO_SUBDIR);
+  fs.mkdirSync(targetDir, { recursive: true });
+  return targetDir;
+}
+
+function makeAudioFileName(text: string, ext: string): string {
+  const hash = crypto
+    .createHash('sha1')
+    .update(`${text}:${Date.now()}:${Math.random()}`)
+    .digest('hex')
+    .slice(0, 16);
+  return `${hash}.${ext}`;
+}
+
+function persistAudioBytes(bytes: Buffer, text: string, ext: string): string {
+  const fileName = makeAudioFileName(text, ext);
+  fs.writeFileSync(path.join(ensureAudioDir(), fileName), bytes);
+  return `${GENERATED_AUDIO_SUBDIR}/${fileName}`;
+}
+
+function writeAscii(buffer: Buffer, offset: number, value: string): void {
+  buffer.write(value, offset, value.length, 'ascii');
+}
+
+function createMockNarrationWav(text: string): Buffer {
+  const sampleRate = 24000;
+  const maxSeconds = Number(process.env.MOCK_AUDIO_MAX_SECONDS || 45);
+  const estimatedSeconds = Math.max(3, Math.ceil(text.length / 18));
+  const durationSeconds = Math.min(maxSeconds, estimatedSeconds);
+  const samples = sampleRate * durationSeconds;
+  const dataSize = samples * 2;
+  const buffer = Buffer.alloc(44 + dataSize);
+
+  writeAscii(buffer, 0, 'RIFF');
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  writeAscii(buffer, 8, 'WAVE');
+  writeAscii(buffer, 12, 'fmt ');
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  writeAscii(buffer, 36, 'data');
+  buffer.writeUInt32LE(dataSize, 40);
+
+  for (let i = 0; i < samples; i++) {
+    const t = i / sampleRate;
+    const wordPulse = Math.sin(2 * Math.PI * 3.2 * t) > -0.35 ? 1 : 0;
+    const freq = 190 + 45 * Math.sin(2 * Math.PI * 0.7 * t);
+    const envelope = 0.18 * wordPulse * (1 - Math.min(1, t / durationSeconds) * 0.25);
+    const sample = Math.round(Math.sin(2 * Math.PI * freq * t) * envelope * 32767);
+    buffer.writeInt16LE(sample, 44 + i * 2);
+  }
+
+  return buffer;
+}
+
 export class MockAudioGenerator implements AudioGenerator {
   async generateAudio(text: string): Promise<string> {
-    // 返回一个占位音频URL
-    // 实际应用中，这里会调用TTS API
-    return 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3';
+    return persistAudioBytes(createMockNarrationWav(text), text, 'wav');
   }
 }
 
-/**
- * 使用Google Cloud Text-to-Speech的音频生成器
- * 需要安装@google-cloud/text-to-speech包
- */
 export class GoogleTTSGenerator implements AudioGenerator {
-  private apiKey: string;
-  
-  constructor(apiKey: string) {
-    this.apiKey = apiKey;
-  }
-  
+  constructor(private apiKey: string) {}
+
   async generateAudio(text: string): Promise<string> {
-    // 这里需要实现Google TTS API调用
-    // 示例代码:
-    /*
-    const textToSpeech = require('@google-cloud/text-to-speech');
-    const client = new textToSpeech.TextToSpeechClient({
-      apiKey: this.apiKey,
-    });
-    
-    const request = {
-      input: { text },
-      voice: { languageCode: 'zh-CN', name: 'zh-CN-Standard-A' },
-      audioConfig: { audioEncoding: 'MP3' },
-    };
-    
-    const [response] = await client.synthesizeSpeech(request);
-    // 保存音频文件并返回URL
-    */
-    
-    // 临时返回占位音频
-    return 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3';
+    const languageCode = process.env.GOOGLE_TTS_LANGUAGE || 'zh-TW';
+    const voiceName = process.env.GOOGLE_TTS_VOICE || 'cmn-TW-Standard-A';
+    const speakingRate = Number(process.env.GOOGLE_TTS_SPEAKING_RATE || 1);
+
+    const response = await fetch(
+      `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(this.apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input: { text },
+          voice: { languageCode, name: voiceName },
+          audioConfig: {
+            audioEncoding: 'MP3',
+            speakingRate,
+          },
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      const body = await response.text();
+      throw new Error(`Google TTS failed: ${response.status} ${response.statusText} ${body}`);
+    }
+
+    const result = (await response.json()) as { audioContent?: string };
+    if (!result.audioContent) {
+      throw new Error('Google TTS response did not include audioContent');
+    }
+
+    return persistAudioBytes(Buffer.from(result.audioContent, 'base64'), text, 'mp3');
   }
 }
 
-/**
- * 使用Amazon Polly的音频生成器
- * 需要安装aws-sdk包
- */
 export class PollyTTSGenerator implements AudioGenerator {
-  private accessKeyId: string;
-  private secretAccessKey: string;
-  private region: string;
-  
-  constructor(accessKeyId: string, secretAccessKey: string, region: string = 'us-east-1') {
-    this.accessKeyId = accessKeyId;
-    this.secretAccessKey = secretAccessKey;
-    this.region = region;
-  }
-  
-  async generateAudio(text: string): Promise<string> {
-    // 这里需要实现Amazon Polly API调用
-    // 临时返回占位音频
-    return 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3';
+  async generateAudio(): Promise<string> {
+    throw new Error('Polly TTS is not implemented yet. Use AUDIO_GENERATOR=google or mock.');
   }
 }
 
-/**
- * 创建默认的音频生成器
- */
 export function createAudioGenerator(): AudioGenerator {
   const generatorType = process.env.AUDIO_GENERATOR || 'mock';
-  
+
   switch (generatorType) {
     case 'google':
       if (!process.env.GOOGLE_TTS_API_KEY) {
         throw new Error('GOOGLE_TTS_API_KEY is required for Google TTS generator');
       }
       return new GoogleTTSGenerator(process.env.GOOGLE_TTS_API_KEY);
-    
+
     case 'polly':
-      if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) {
-        throw new Error('AWS credentials are required for Polly generator');
-      }
-      return new PollyTTSGenerator(
-        process.env.AWS_ACCESS_KEY_ID,
-        process.env.AWS_SECRET_ACCESS_KEY,
-        process.env.AWS_REGION
-      );
-    
+      return new PollyTTSGenerator();
+
+    case 'mock':
     default:
       return new MockAudioGenerator();
   }

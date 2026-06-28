@@ -14,6 +14,7 @@
 
 // 必須在載入 generateVideo 之前就設定，確保 createImageGenerator() 走 mock
 process.env.IMAGE_GENERATOR = 'mock';
+process.env.AUDIO_GENERATOR = 'mock';
 
 import { generatePatientEducationVideo } from './src/scripts/generateVideo';
 
@@ -43,7 +44,7 @@ generatePatientEducationVideo({
   text: testText,
   outputPath: 'out/test-free.mp4',
   generateImages: true, // 走 mock 佔位圖，驗證圖片場景渲染路徑
-  generateAudio: false,
+  generateAudio: true,
   useGPT: false, // 規則分析，不呼叫 GPT
 })
   .then(() => {

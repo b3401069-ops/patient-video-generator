@@ -7,7 +7,7 @@ import { analyzeText, calculateTotalDuration } from '../utils/textAnalyzer';
 import { analyzeTextSmart } from '../utils/gptTextAnalyzer';
 import { createImageGenerator } from '../utils/imageGenerator';
 import { createAudioGenerator } from '../utils/audioGenerator';
-import { SceneData, ImageScene } from '../types';
+import { AudioData, SceneData, ImageScene } from '../types';
 import type { LLMConfig } from '../types';
 
 interface GenerateVideoOptions {
@@ -94,6 +94,7 @@ export async function generatePatientEducationVideo(options: GenerateVideoOption
   }
 
   // 3. 生成音訊（如果啟用）
+  let audio: AudioData | undefined;
   if (generateAudio) {
     console.log('3️⃣ 生成音訊素材...');
     const audioGenerator = createAudioGenerator();
@@ -103,6 +104,11 @@ export async function generatePatientEducationVideo(options: GenerateVideoOption
       const narrationText = generateNarrationText(scenes);
       console.log(`   生成旁白音訊 (${narrationText.length} 字元)...`);
       const audioUrl = await audioGenerator.generateAudio(narrationText);
+      audio = {
+        url: audioUrl,
+        duration: calculateTotalDuration(scenes),
+        volume: Number(process.env.AUDIO_VOLUME || 1),
+      };
       console.log(`   音訊 URL: ${audioUrl}`);
 
       // 在實際應用中，這裡會下載音訊並保存到本機
@@ -118,7 +124,7 @@ export async function generatePatientEducationVideo(options: GenerateVideoOption
 
   // 5. 渲染影片（用 Remotion 將動態場景渲染成 MP4）
   console.log('5️⃣ 使用 Remotion 渲染影片...');
-  await renderVideo(scenes, outputPath, fps, width, height);
+  await renderVideo(scenes, outputPath, fps, width, height, audio);
 
   console.log(`✅ 影片生成完成！輸出位置: ${outputPath}`);
 }
@@ -179,10 +185,11 @@ async function renderVideo(
   outputPath: string,
   fps: number,
   width: number,
-  height: number
+  height: number,
+  audio?: AudioData
 ): Promise<void> {
   const entryPoint = path.resolve(__dirname, '../index.ts');
-  const inputProps = { scenes };
+  const inputProps = { scenes, audio };
 
   // 確保輸出目錄存在，並保存場景資料供除錯
   const outputDir = path.dirname(outputPath);
