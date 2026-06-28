@@ -20,7 +20,8 @@ export const RemotionVideo: React.FC = () => {
       defaultProps={{ scenes: defaultScenes } as PatientEducationVideoProps}
       // 依實際場景（duration 單位為幀）動態計算影片總長度
       calculateMetadata={({ props }) => {
-        const scenes = props.scenes ?? defaultScenes;
+        const scenes =
+          (props as PatientEducationVideoProps).scenes ?? defaultScenes;
         const total = scenes.reduce((sum, scene) => sum + scene.duration, 0);
         return {
           durationInFrames: total > 0 ? total : FALLBACK_DURATION,

@@ -128,6 +128,8 @@ export class ReplicateImageGenerator implements ImageGenerator {
  * 否則退回 mock。可用 IMAGE_GENERATOR 環境變數明確覆寫。
  */
 export function createImageGenerator(): ImageGenerator {
+  const authType = process.env.OPENAI_AUTH_TYPE || 'api_key';
+  const baseURL = process.env.OPENAI_BASE_URL || undefined;
   const hasOpenAIAuth =
     !!process.env.OPENAI_OAUTH_TOKEN || !!process.env.OPENAI_API_KEY;
   const generatorType =
@@ -135,13 +137,23 @@ export function createImageGenerator(): ImageGenerator {
 
   switch (generatorType) {
     case 'dalle': {
+      if (authType === 'oauth' && !baseURL) {
+        throw new Error(
+          'OPENAI_AUTH_TYPE=oauth requires OPENAI_BASE_URL. Codex/ChatGPT access tokens are not general OpenAI API keys; use an OpenClaw/OpenAI-compatible proxy endpoint or switch to OPENAI_API_KEY.'
+        );
+      }
+
       // 優先使用 OAuth token，其次使用 API Key
-      const token = process.env.OPENAI_OAUTH_TOKEN || process.env.OPENAI_API_KEY;
+      const token =
+        authType === 'oauth'
+          ? process.env.OPENAI_OAUTH_TOKEN
+          : process.env.OPENAI_API_KEY || process.env.OPENAI_OAUTH_TOKEN;
       if (!token) {
         throw new Error('需要設定 OPENAI_OAUTH_TOKEN 或 OPENAI_API_KEY 以使用圖像生成');
       }
-      const model = process.env.IMAGE_MODEL || 'image-02';
-      const baseURL = process.env.OPENAI_BASE_URL || undefined;
+      const model =
+        process.env.IMAGE_MODEL ||
+        (authType === 'oauth' ? 'image-02' : 'gpt-image-2');
       return new DallEImageGenerator(token, model, baseURL);
     }
 
