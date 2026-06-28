@@ -53,6 +53,12 @@ export class LLMClient {
     // 建立 OpenAI 客戶端
     // OAuth token 作為 Bearer token 使用，API Key 同理
     const baseURL = config.baseURL || process.env.OPENAI_BASE_URL || undefined;
+    if (this.authType === 'oauth' && !baseURL) {
+      throw new Error(
+        'OPENAI_AUTH_TYPE=oauth requires OPENAI_BASE_URL. Codex/ChatGPT access tokens are for Codex local workflows, not direct general OpenAI API calls; use an OpenClaw/OpenAI-compatible proxy endpoint or switch to OPENAI_API_KEY.'
+      );
+    }
+
     this.client = new OpenAI({
       apiKey: token,
       ...(baseURL && { baseURL }),
