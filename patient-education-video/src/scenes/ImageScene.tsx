@@ -1,6 +1,17 @@
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame, interpolate, Easing, Img } from 'remotion';
+import { AbsoluteFill, useCurrentFrame, interpolate, Easing, Img, staticFile } from 'remotion';
 import { ImageScene as ImageSceneType } from '../types';
+
+/**
+ * 解析圖片來源：
+ * - http(s)/data/blob URL：直接使用（例如 mock 佔位圖）
+ * - 其他（相對路徑，如 generated/xxx.png）：視為存在 public/ 的本機檔案，用 staticFile 載入
+ */
+function resolveImageSrc(src?: string): string | undefined {
+  if (!src) return undefined;
+  if (/^(https?:|data:|blob:)/i.test(src)) return src;
+  return staticFile(src);
+}
 
 export const ImageScene: React.FC<ImageSceneType> = ({
   title,
@@ -39,6 +50,8 @@ export const ImageScene: React.FC<ImageSceneType> = ({
     easing: Easing.out(Easing.exp),
   });
 
+  const resolvedSrc = resolveImageSrc(imageUrl);
+
   return (
     <AbsoluteFill
       style={{
@@ -73,9 +86,9 @@ export const ImageScene: React.FC<ImageSceneType> = ({
           transform: `scale(${imageScale})`,
         }}
       >
-        {imageUrl ? (
+        {resolvedSrc ? (
           <Img
-            src={imageUrl}
+            src={resolvedSrc}
             style={{
               maxWidth: '80%',
               maxHeight: '60%',

@@ -7,8 +7,8 @@ import { ImageScene } from './scenes/ImageScene';
 import { ConclusionScene } from './scenes/ConclusionScene';
 import { SceneData } from './types';
 
-// 範例場景資料（實際應用中由 GPT 分析產生）
-const scenes: SceneData[] = [
+// 範例場景資料（Remotion Studio 預覽用；實際渲染時由 inputProps 傳入動態場景）
+export const defaultScenes: SceneData[] = [
   {
     type: 'title',
     title: '高血壓患者健康教育',
@@ -79,7 +79,13 @@ const scenes: SceneData[] = [
   },
 ];
 
-export const PatientEducationVideo: React.FC = () => {
+export interface PatientEducationVideoProps {
+  scenes?: SceneData[];
+}
+
+export const PatientEducationVideo: React.FC<PatientEducationVideoProps> = ({
+  scenes = defaultScenes,
+}) => {
   let currentFrame = 0;
 
   return (

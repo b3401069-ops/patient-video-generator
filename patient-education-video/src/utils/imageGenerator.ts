@@ -1,7 +1,34 @@
 import OpenAI from 'openai';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as crypto from 'crypto';
 
 export interface ImageGenerator {
   generateImage(prompt: string, width: number, height: number): Promise<string>;
+}
+
+// 生成的圖片落地目錄：Remotion 會把 public/ 當作靜態資源根目錄，
+// 元件端用 staticFile('generated/xxx.png') 即可載入。
+const PUBLIC_DIR = path.resolve(__dirname, '../../public');
+const GENERATED_SUBDIR = 'generated';
+
+/**
+ * 把圖片位元組寫入 public/generated/，回傳可供 staticFile 使用的相對路徑。
+ */
+function persistImageBytes(bytes: Buffer, prompt: string, ext = 'png'): string {
+  const targetDir = path.join(PUBLIC_DIR, GENERATED_SUBDIR);
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true });
+  }
+  const hash = crypto
+    .createHash('sha1')
+    .update(`${prompt}:${Date.now()}:${Math.random()}`)
+    .digest('hex')
+    .slice(0, 16);
+  const fileName = `${hash}.${ext}`;
+  fs.writeFileSync(path.join(targetDir, fileName), bytes);
+  // 回傳相對於 public/ 的路徑（正斜線，供 staticFile 使用）
+  return `${GENERATED_SUBDIR}/${fileName}`;
 }
 
 /**
@@ -15,7 +42,10 @@ export class MockImageGenerator implements ImageGenerator {
 
 /**
  * 使用 OpenAI DALL-E / image-02 的圖像生成器
- * 支援 API Key 和 OAuth 兩種認證方式
+ * 支援 API Key 和 OAuth（Codex）兩種認證方式
+ *
+ * 生成後會立即把圖片下載並存到 public/generated/，回傳本機相對路徑，
+ * 避免 OpenAI 回傳的遠端 URL（約 1 小時後失效）在渲染時抓不到圖。
  */
 export class DallEImageGenerator implements ImageGenerator {
   private client: OpenAI;
@@ -50,7 +80,28 @@ export class DallEImageGenerator implements ImageGenerator {
       size: size as '1024x1024' | '1024x1792' | '1792x1024',
     });
 
-    return response.data?.[0]?.url || '';
+    const item = response.data?.[0];
+    if (!item) {
+      throw new Error('圖像生成回應為空（response.data 無資料）');
+    }
+
+    // 不同模型/端點回傳形式不同：image-02 / gpt-image 可能回 b64_json，dall-e 回 url。
+    // 兩種都支援，一律下載成本機檔案。
+    if (item.b64_json) {
+      const bytes = Buffer.from(item.b64_json, 'base64');
+      return persistImageBytes(bytes, prompt);
+    }
+
+    if (item.url) {
+      const res = await fetch(item.url);
+      if (!res.ok) {
+        throw new Error(`下載生成圖片失敗: ${res.status} ${res.statusText}`);
+      }
+      const bytes = Buffer.from(await res.arrayBuffer());
+      return persistImageBytes(bytes, prompt);
+    }
+
+    throw new Error('圖像生成回應既無 b64_json 也無 url');
   }
 }
 
@@ -72,9 +123,15 @@ export class ReplicateImageGenerator implements ImageGenerator {
 /**
  * 建立預設的圖像生成器
  * 支援 OAuth 認證（使用 OPENAI_OAUTH_TOKEN）和 API Key 認證
+ *
+ * 預設行為：若設定了 OAuth/API 金鑰，預設使用 dalle（image-02）生圖；
+ * 否則退回 mock。可用 IMAGE_GENERATOR 環境變數明確覆寫。
  */
 export function createImageGenerator(): ImageGenerator {
-  const generatorType = process.env.IMAGE_GENERATOR || 'mock';
+  const hasOpenAIAuth =
+    !!process.env.OPENAI_OAUTH_TOKEN || !!process.env.OPENAI_API_KEY;
+  const generatorType =
+    process.env.IMAGE_GENERATOR || (hasOpenAIAuth ? 'dalle' : 'mock');
 
   switch (generatorType) {
     case 'dalle': {

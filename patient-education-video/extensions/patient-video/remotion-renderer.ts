@@ -76,7 +76,7 @@ export class RemotionRenderer {
     console.log('🎬 開始 Remotion 渲染...');
     console.log(`   輸出位置: ${outputLocation}`);
     console.log(`   解析度: ${width}x${height}`);
-    console幀率: ${fps} fps`);
+    console.log(`   幀率: ${fps} fps`);
     console.log(`   編碼器: ${codec}`);
 
     // 步驟 1: 建立臨時的動態影片組件

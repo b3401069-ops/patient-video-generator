@@ -1,9 +1,13 @@
 import 'dotenv/config';
+import * as path from 'path';
+import * as fs from 'fs';
+import { bundle } from '@remotion/bundler';
+import { renderMedia, selectComposition } from '@remotion/renderer';
 import { analyzeText, calculateTotalDuration } from '../utils/textAnalyzer';
 import { analyzeTextSmart } from '../utils/gptTextAnalyzer';
 import { createImageGenerator } from '../utils/imageGenerator';
 import { createAudioGenerator } from '../utils/audioGenerator';
-import { SceneData } from '../types';
+import { SceneData, ImageScene } from '../types';
 import type { LLMConfig } from '../types';
 
 interface GenerateVideoOptions {
@@ -62,23 +66,29 @@ export async function generatePatientEducationVideo(options: GenerateVideoOption
   });
 
   // 2. 生成圖像（如果啟用）
+  // 只有 image 類型的場景會在畫面上呈現生成圖，因此只為這些場景生圖，
+  // 避免浪費 image-02 的額度。生成後圖片已下載到 public/generated/，
+  // 這裡存的是可供 Remotion staticFile 使用的相對路徑。
   if (generateImages) {
     console.log('2️⃣ 生成圖像素材...');
-    const imageGenerator = createImageGenerator();
+    const imageScenes = scenes.filter(
+      (scene): scene is ImageScene => scene.type === 'image'
+    );
 
-    for (const scene of scenes) {
-      try {
-        const prompt = scene.imagePrompt || generateImagePrompt(scene);
-        console.log(`   為場景生成圖像: ${prompt.substring(0, 50)}...`);
-        const imageUrl = await imageGenerator.generateImage(prompt, width, height);
-        console.log(`   圖像 URL: ${imageUrl}`);
-
-        // 如果是 image 場景，填入 imageUrl
-        if (scene.type === 'image') {
-          (scene as any).imageUrl = imageUrl;
+    if (imageScenes.length === 0) {
+      console.log('   （沒有 image 類型場景，略過生圖）');
+    } else {
+      const imageGenerator = createImageGenerator();
+      for (const scene of imageScenes) {
+        try {
+          const prompt = scene.imagePrompt || generateImagePrompt(scene);
+          console.log(`   為場景生成圖像: ${prompt.substring(0, 50)}...`);
+          const imageRef = await imageGenerator.generateImage(prompt, width, height);
+          scene.imageUrl = imageRef;
+          console.log(`   圖像已儲存: ${imageRef}`);
+        } catch (error) {
+          console.warn(`   ⚠️ 圖像生成失敗（將顯示佔位圖）: ${error}`);
         }
-      } catch (error) {
-        console.warn(`   ⚠️ 圖像生成失敗: ${error}`);
       }
     }
   }
@@ -106,15 +116,11 @@ export async function generatePatientEducationVideo(options: GenerateVideoOption
   const totalDuration = calculateTotalDuration(scenes);
   console.log(`4️⃣ 影片總時長: ${totalDuration} 幀 (${(totalDuration / fps).toFixed(1)} 秒)`);
 
-  // 5. 生成 Remotion 配置檔案
-  console.log('5️⃣ 生成 Remotion 配置...');
-  await generateRemotionConfig(scenes, outputPath, fps, width, height);
+  // 5. 渲染影片（用 Remotion 將動態場景渲染成 MP4）
+  console.log('5️⃣ 使用 Remotion 渲染影片...');
+  await renderVideo(scenes, outputPath, fps, width, height);
 
-  // 6. 渲染影片
-  console.log('6️⃣ 渲染影片...');
-  await renderVideo(outputPath);
-
-  console.log('✅ 影片生成完成！');
+  console.log(`✅ 影片生成完成！輸出位置: ${outputPath}`);
 }
 
 function generateImagePrompt(scene: SceneData): string {
@@ -161,42 +167,63 @@ function generateNarrationText(scenes: SceneData[]): string {
     .join('\n');
 }
 
-async function generateRemotionConfig(
+/**
+ * 使用 Remotion 將動態場景渲染成 MP4。
+ *
+ * 重用 src/index.ts 既有的 Remotion 入口與真正的場景元件，
+ * 透過 inputProps 把動態 scenes 傳進 PatientEducation 合成，
+ * 影片長度由 Video.tsx 的 calculateMetadata 依場景幀數自動計算。
+ */
+async function renderVideo(
   scenes: SceneData[],
   outputPath: string,
   fps: number,
   width: number,
   height: number
 ): Promise<void> {
-  // 这里会生成或更新Remotion配置文件
-  // 实际应用中，可能需要动态生成Video.tsx文件
-  console.log('   生成Remotion配置文件...');
-  
-  // 创建输出目录
-  const fs = require('fs');
-  const path = require('path');
-  
+  const entryPoint = path.resolve(__dirname, '../index.ts');
+  const inputProps = { scenes };
+
+  // 確保輸出目錄存在，並保存場景資料供除錯
   const outputDir = path.dirname(outputPath);
   if (!fs.existsSync(outputDir)) {
     fs.mkdirSync(outputDir, { recursive: true });
   }
-  
-  // 保存场景数据到JSON文件
-  const sceneDataPath = path.join(outputDir, 'scenes.json');
-  fs.writeFileSync(sceneDataPath, JSON.stringify(scenes, null, 2));
-  console.log(`   场景数据已保存到: ${sceneDataPath}`);
-}
+  fs.writeFileSync(
+    path.join(outputDir, 'scenes.json'),
+    JSON.stringify(scenes, null, 2)
+  );
 
-async function renderVideo(outputPath: string): Promise<void> {
-  // 这里会调用Remotion CLI来渲染视频
-  console.log('   调用Remotion渲染...');
-  
-  // 在实际应用中，这里会执行类似以下命令:
-  // npx remotion render src/index.ts PatientEducation out/video.mp4
-  
-  // 由于环境限制，这里只是模拟
-  console.log('   [模拟] 视频渲染完成');
-  console.log(`   输出路径: ${outputPath}`);
+  console.log('   📦 打包 Remotion 專案...');
+  const serveUrl = await bundle({
+    entryPoint,
+    webpackOverride: (config) => config,
+  });
+
+  console.log('   🎬 選擇影片合成...');
+  const composition = await selectComposition({
+    serveUrl,
+    id: 'PatientEducation',
+    inputProps,
+  });
+
+  console.log('   🎞️ 開始渲染...');
+  await renderMedia({
+    composition: {
+      ...composition,
+      fps,
+      width,
+      height,
+    },
+    serveUrl,
+    codec: 'h264',
+    outputLocation: outputPath,
+    inputProps,
+    onProgress: ({ progress }) => {
+      process.stdout.write(`\r   渲染進度: ${Math.round(progress * 100)}%`);
+    },
+  });
+  process.stdout.write('\n');
 }
 
 // 如果直接运行此脚本
