@@ -1,0 +1,39 @@
+{
+  "name": "patient-education-video",
+  "version": "1.0.0",
+  "description": "基於 Remotion 的 AI 驅動病人衛教影片自動生成系統",
+  "main": "index.js",
+  "scripts": {
+    "start": "remotion studio",
+    "build": "remotion render src/index.ts PatientEducation out/video.mp4",
+    "api": "npx ts-node src/api/server.ts",
+    "auth": "npx ts-node src/auth/oauth-server.ts",
+    "test": "npx ts-node test.ts",
+    "test:gpt": "npx ts-node test-gpt.ts",
+    "demo:gpt": "npx ts-node demo-gpt.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@remotion/bundler": "^4.0.483",
+    "@remotion/cli": "^4.0.483",
+    "@remotion/renderer": "^4.0.483",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "cors": "^2.8.6",
+    "dotenv": "^16.6.1",
+    "express": "^5.2.1",
+    "openai": "^6.45.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "remotion": "^4.0.483",
+    "typescript": "^6.0.3"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.0.1",
+    "ts-node": "^10.9.2"
+  }
+}

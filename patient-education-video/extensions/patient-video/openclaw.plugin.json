@@ -1,0 +1,203 @@
+{
+  "id": "patient-video",
+  "name": "病人衛教影片生成器",
+  "description": "基於 AI 的病人衛教影片自動生成系統，支援文本分析、醫學插圖生成和影片製作",
+  "version": "1.0.0",
+  "author": "Patient Education Video Team",
+  "activation": {
+    "onStartup": false
+  },
+  "enabledByDefault": true,
+  "providers": ["openai"],
+  "modelSupport": {
+    "modelPrefixes": ["gpt-5.5", "gpt-5.4", "gpt-5.3"]
+  },
+  "providerAuthChoices": [
+    {
+      "provider": "openai",
+      "method": "oauth",
+      "choiceId": "openai-oauth",
+      "choiceLabel": "ChatGPT Login",
+      "choiceHint": "Sign in with your ChatGPT or Codex subscription",
+      "assistantPriority": -40,
+      "groupId": "openai",
+      "groupLabel": "OpenAI",
+      "groupHint": "ChatGPT/Codex sign-in or API key",
+      "onboardingFeatured": true
+    }
+  ],
+  "tools": [
+    {
+      "id": "patient-video-text-analyze",
+      "name": "analyze_patient_text",
+      "description": "分析病人衛教文本，提取關鍵資訊並生成場景結構",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "病人衛教文本內容"
+          },
+          "language": {
+            "type": "string",
+            "enum": ["zh-TW", "zh-CN", "en"],
+            "default": "zh-TW",
+            "description": "輸出語言"
+          }
+        },
+        "required": ["text"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "scenes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": { "type": "string" },
+                "content": { "type": "string" },
+                "duration": { "type": "number" },
+                "imagePrompt": { "type": "string" }
+              }
+            }
+          },
+          "summary": { "type": "string" },
+          "keywords": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    {
+      "id": "patient-video-generate-image",
+      "name": "generate_medical_image",
+      "description": "生成醫學插圖，用於病人衛教影片",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "description": "圖像描述提示詞"
+          },
+          "style": {
+            "type": "string",
+            "enum": ["medical", "cartoon", "realistic", "infographic"],
+            "default": "medical",
+            "description": "圖像風格"
+          },
+          "width": {
+            "type": "number",
+            "default": 1024,
+            "description": "圖像寬度"
+          },
+          "height": {
+            "type": "number",
+            "default": 1024,
+            "description": "圖像高度"
+          }
+        },
+        "required": ["prompt"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "imageUrl": { "type": "string" },
+          "prompt": { "type": "string" },
+          "revisedPrompt": { "type": "string" }
+        }
+      }
+    },
+    {
+      "id": "patient-video-generate",
+      "name": "generate_patient_video",
+      "description": "生成完整的病人衛教影片",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "影片標題"
+          },
+          "content": {
+            "type": "string",
+            "description": "衛教內容文本"
+          },
+          "duration": {
+            "type": "number",
+            "default": 60,
+            "description": "影片長度（秒）"
+          },
+          "style": {
+            "type": "string",
+            "enum": ["medical", "friendly", "professional"],
+            "default": "medical",
+            "description": "影片風格"
+          },
+          "includeAudio": {
+            "type": "boolean",
+            "default": true,
+            "description": "是否包含語音旁白"
+          }
+        },
+        "required": ["title", "content"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "videoUrl": { "type": "string" },
+          "duration": { "type": "number" },
+          "scenes": { "type": "number" },
+          "status": { "type": "string" }
+        }
+      }
+    },
+    {
+      "id": "patient-video-preview",
+      "name": "preview_patient_video",
+      "description": "預覽病人衛教影片（低解析度）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "衛教內容文本"
+          },
+          "title": {
+            "type": "string",
+            "description": "影片標題"
+          }
+        },
+        "required": ["content"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "previewUrl": { "type": "string" },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": { "type": "string" },
+                "imageUrl": { "type": "string" },
+                "duration": { "type": "number" }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "contracts": {
+    "mediaUnderstandingProviders": ["openai"],
+    "imageGenerationProviders": ["openai"]
+  },
+  "imageGenerationProviderMetadata": {
+    "openai": {
+      "authSignals": [
+        {
+          "provider": "openai"
+        }
+      ]
+    }
+  }
+}
